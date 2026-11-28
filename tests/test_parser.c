@@ -14,6 +14,21 @@ static MunitResult test_correct_http_response(const MunitParameter params[], voi
     munit_assert_string_equal(result.protocol, "HTTP/1.1");
     munit_assert_string_equal(result.host, "localhost:8080");
     munit_assert_int(status, ==, 0);
+
+    return MUNIT_OK;
+}
+
+static MunitResult test_request_with_query_string(const MunitParameter params[], void *user_data) {
+    (void)params;
+    (void)user_data;
+
+    char http_request[] = "GET /index.html?v=2 HTTP/1.1\r\nHost: localhost\r\n\r\n";
+    http_request_t result;
+    int status = parse_request(http_request, &result);
+
+    munit_assert_int(status, ==, 0);
+    munit_assert_string_equal(result.request_target, "/index.html");
+
     return MUNIT_OK;
 }
 
@@ -104,6 +119,8 @@ static MunitResult test_double_space_as_file_request(const MunitParameter params
 static MunitTest tests[] = {
     {"/test_correct_response", test_correct_http_response, NULL, NULL, MUNIT_TEST_OPTION_NONE,
      NULL},
+    {"/test_request_with_query_string", test_request_with_query_string, NULL, NULL,
+     MUNIT_TEST_OPTION_NONE, NULL},
     {"/test_host_without_space", test_host_without_space, NULL, NULL, MUNIT_TEST_OPTION_NONE, NULL},
     {"/test_wrong_response", test_wrong_http_response, NULL, NULL, MUNIT_TEST_OPTION_NONE, NULL},
     {"/test_unsupported_method", test_unsupported_method, NULL, NULL, MUNIT_TEST_OPTION_NONE, NULL},

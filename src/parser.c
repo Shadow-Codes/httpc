@@ -60,6 +60,11 @@ int parse_http_status_line(char *buf, http_request_t *req, size_t length) {
         return -1;
     }
 
+    char *ptr_to_question_mark = strchr(req->request_target, '?');
+    if (ptr_to_question_mark != NULL) {
+        *ptr_to_question_mark = '\0';
+    }
+
     if (protocol_len < sizeof(req->protocol)) {
         memcpy(req->protocol, request_target + 1, protocol - (request_target + 1));
         req->protocol[protocol - (request_target + 1)] = '\0';
@@ -104,27 +109,28 @@ int parse_header_line(char *cursor, http_request_t *req) {
         return -1;
     }
 
+    // Checks keys if they fit; safely ignores long unknown headers
     if ((size_t)(end_of_key - cursor) < sizeof(key)) {
         memcpy(key, cursor, end_of_key - cursor);
         key[end_of_key - cursor] = '\0';
+
+        if (strcasecmp(key, "Host") == 0) {
+            char *end_of_value = strchr(cursor, '\0');
+            char *start_of_value = end_of_key + 1;
+            while (*start_of_value == ' ') {
+                start_of_value++;
+            }
+
+            size_t len_of_value = (size_t)(end_of_value - start_of_value);
+            if (len_of_value < sizeof(req->host)) {
+                memcpy(req->host, start_of_value, end_of_value - start_of_value);
+                req->host[end_of_value - start_of_value] = '\0';
+            } else {
+                return -1;
+            }
+        }
     } else {
-        return -1;
-    }
-
-    if (strcmp(key, "Host") == 0) {
-        char *end_of_value = strchr(cursor, '\0');
-        char *start_of_value = end_of_key + 1;
-        while (*start_of_value == ' ') {
-            start_of_value++;
-        }
-
-        size_t len_of_value = (size_t)(end_of_value - start_of_value);
-        if (len_of_value < sizeof(req->host)) {
-            memcpy(req->host, start_of_value, end_of_value - start_of_value);
-            req->host[end_of_value - start_of_value] = '\0';
-        } else {
-            return -1;
-        }
+        return 431; // return 431 for request header field too large
     }
     return 0;
 }
