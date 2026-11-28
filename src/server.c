@@ -110,7 +110,7 @@ int run_server(void) {
                 exit(1);
             }
             fileinfo_t curr_file;
-            size_t filepath_size = sizeof(current_request.request_target) + 8;
+            size_t filepath_size = sizeof(current_request.request_target) + 32;
             char filepath[filepath_size];
 
             // call helper to build filepath as per request
@@ -168,9 +168,16 @@ int build_filepath(http_request_t *current_request, char *filepath, size_t filep
         }
     }
     size_t abs_allowed_directory_len = strlen(abs_allowed_directory);
+    char last_char = '\0';
+    if (strlen(current_request->request_target) > 0) {
+        last_char = current_request->request_target[strlen(current_request->request_target) - 1];
+    }
 
     if (strcmp(current_request->request_target, "/") == 0) {
         snprintf(filepath, filepath_size, "%s%s", allowed_directory, "index.html");
+    } else if (last_char == '/') {
+        snprintf(filepath, filepath_size, "%s%sindex.html", allowed_directory,
+                 current_request->request_target);
     } else {
         snprintf(filepath, filepath_size, "%s%s", allowed_directory,
                  current_request->request_target);
