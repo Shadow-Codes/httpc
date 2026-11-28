@@ -86,6 +86,20 @@ static MunitResult test_missing_protocol(const MunitParameter params[], void *us
     return MUNIT_OK;
 }
 
+static MunitResult test_double_space_as_file_request(const MunitParameter params[],
+                                                     void *user_data) {
+    (void)params;
+    (void)user_data;
+
+    char double_space_request[] = "GET  HTTP/1.1\r\nHost: localhost\r\n\r\n";
+    http_request_t result;
+    int status = parse_request(double_space_request, &result);
+
+    munit_assert_int(status, ==, 400);
+
+    return MUNIT_OK;
+}
+
 // {name, test_func, setup, teardown, options, parameters}
 static MunitTest tests[] = {
     {"/test_correct_response", test_correct_http_response, NULL, NULL, MUNIT_TEST_OPTION_NONE,
@@ -95,6 +109,8 @@ static MunitTest tests[] = {
     {"/test_unsupported_method", test_unsupported_method, NULL, NULL, MUNIT_TEST_OPTION_NONE, NULL},
     {"/test_bad_protocol", test_bad_protocol, NULL, NULL, MUNIT_TEST_OPTION_NONE, NULL},
     {"/test_missing_protocol", test_missing_protocol, NULL, NULL, MUNIT_TEST_OPTION_NONE, NULL},
+    {"/test_double_space_as_file_request", test_double_space_as_file_request, NULL, NULL,
+     MUNIT_TEST_OPTION_NONE, NULL},
     {NULL, NULL, NULL, NULL, MUNIT_TEST_OPTION_NONE, NULL},
 };
 

@@ -38,6 +38,10 @@ int parse_http_status_line(char *buf, http_request_t *req, size_t length) {
     size_t request_target_len = (size_t)(request_target - (method + 1));
     size_t protocol_len = (size_t)(protocol - (request_target + 1));
 
+    if (method_len == 0 || request_target_len == 0 || protocol_len == 0) {
+        return 400;
+    }
+
     if (method_len < sizeof(req->method)) {
         memcpy(req->method, buf, method - buf);
         req->method[method - buf] = '\0';
