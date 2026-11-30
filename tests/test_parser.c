@@ -115,6 +115,22 @@ static MunitResult test_double_space_as_file_request(const MunitParameter params
     return MUNIT_OK;
 }
 
+static MunitResult test_header_length_exceeding_field_size(const MunitParameter params[],
+                                                           void *user_data) {
+    (void)params;
+    (void)user_data;
+
+    char request_with_extra_long_header[] =
+        "GET / HTTP/1.1\r\nX-Very-Long-Custom-Header-Name-Exceeding-Sixty-Four-Characters-Now: "
+        "value\r\n\r\n";
+    http_request_t result;
+    int status = parse_request(request_with_extra_long_header, &result);
+
+    munit_assert_int(status, ==, 431);
+
+    return MUNIT_OK;
+}
+
 // {name, test_func, setup, teardown, options, parameters}
 static MunitTest tests[] = {
     {"/test_correct_response", test_correct_http_response, NULL, NULL, MUNIT_TEST_OPTION_NONE,
@@ -128,6 +144,8 @@ static MunitTest tests[] = {
     {"/test_missing_protocol", test_missing_protocol, NULL, NULL, MUNIT_TEST_OPTION_NONE, NULL},
     {"/test_double_space_as_file_request", test_double_space_as_file_request, NULL, NULL,
      MUNIT_TEST_OPTION_NONE, NULL},
+    {"/test_header_length_with_exceeding_field_size", test_header_length_exceeding_field_size, NULL,
+     NULL, MUNIT_TEST_OPTION_NONE, NULL},
     {NULL, NULL, NULL, NULL, MUNIT_TEST_OPTION_NONE, NULL},
 };
 

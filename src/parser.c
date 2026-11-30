@@ -11,12 +11,13 @@ int parse_request(char *buf, http_request_t *req) {
     }
     size_t length = end_of_status_line - buf;
     char *start_of_headers = end_of_status_line + 2;
-    int status_code = parse_http_status_line(buf, req, length);
-    if (status_code != 0) {
-        return status_code;
+    int status_line_status = parse_http_status_line(buf, req, length);
+    if (status_line_status != 0) {
+        return status_line_status;
     };
-    if (parse_headers(start_of_headers, req) == -1) {
-        return -1;
+    int headers_status = parse_headers(start_of_headers, req);
+    if (headers_status != 0) {
+        return headers_status;
     };
 
     return 0;
@@ -88,8 +89,9 @@ int parse_headers(char *start_of_headers, http_request_t *req) {
             return -1;
         }
         cursor[end_of_line - cursor] = '\0';
-        if (parse_header_line(cursor, req) == -1) {
-            return -1;
+        int header_line_status = parse_header_line(cursor, req);
+        if (header_line_status != 0) {
+            return header_line_status;
         };
         cursor = end_of_line + 2; // skip CRLF and move to start of next line
     }

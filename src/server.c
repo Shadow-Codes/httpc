@@ -2,6 +2,7 @@
 #include "http_error_codes.h"
 #include "mime.h"
 #include "parser.h"
+#include <asm-generic/socket.h>
 #include <errno.h>
 #include <netdb.h>
 #include <signal.h>
@@ -24,7 +25,8 @@ int run_server(void) {
     struct addrinfo hints;
     struct addrinfo *servinfo;
     struct sockaddr_storage their_info;
-    struct sigaction sa;
+    struct sigaction sa_chld;
+    struct sigaction sa_pipe;
 
     memset(&hints, 0, sizeof(hints));
     hints.ai_family = AF_UNSPEC;
@@ -42,6 +44,16 @@ int run_server(void) {
         exit(1);
     }
 
+    // SO_REUSEADDR works as boolean switch so 1 sets it to on
+    int enable_reuse = 1;
+    // allows new connection to current port if it is free
+    int reuse_status =
+        setsockopt(sock_fd, SOL_SOCKET, SO_REUSEADDR, &enable_reuse, sizeof(enable_reuse));
+    if (reuse_status == -1) {
+        fprintf(stderr, "Server failed to enable reuseable address: %s\n", strerror(errno));
+        exit(1);
+    }
+
     if (bind(sock_fd, servinfo->ai_addr, servinfo->ai_addrlen) == -1) {
         fprintf(stderr, "bind: %s\n", strerror(errno));
         exit(1);
@@ -52,12 +64,28 @@ int run_server(void) {
         exit(1);
     }
 
-    sa.sa_handler = sigchld_handler;
-    sigemptyset(&sa.sa_mask);
-    sa.sa_flags = SA_RESTART;
+    sa_chld.sa_handler = sigchld_handler;
+    sigemptyset(&sa_chld.sa_mask);
+    sa_chld.sa_flags = SA_RESTART;
 
-    if (sigaction(SIGCHLD, &sa, NULL) == -1) {
+    if (sigaction(SIGCHLD, &sa_chld, NULL) == -1) {
         fprintf(stderr, "sigaction: %s\n", strerror(errno));
+        exit(1);
+    }
+
+    /*
+    If client starts huge download and pauses/cancels/exits.
+    TCP connection from client side is broken.
+    send() still tries sending remaining bytes to client.
+    Kernel immediately kills child process with SIGPIPE signal.
+    Child process doesn't get chance to close socket, file etc.
+    */
+    sa_pipe.sa_handler = SIG_IGN;
+    sigemptyset(&sa_pipe.sa_mask);
+    sa_pipe.sa_flags = 0;
+
+    if (sigaction(SIGPIPE, &sa_pipe, NULL) == -1) {
+        fprintf(stderr, "sigpipe: %s\n", strerror(errno));
         exit(1);
     }
 
@@ -68,14 +96,21 @@ int run_server(void) {
         int new_fd = accept(sock_fd, (struct sockaddr *)&their_info, &addr_size);
         if (new_fd == -1) {
             fprintf(stderr, "accept: %s\n", strerror(errno));
-            exit(1);
+            continue;
         }
 
-        if (!fork()) {
-            close(sock_fd); // child process doesn't need listener
+        char recv_buf[RECV_BUFFER_SIZE] = "";
+        pid_t pid = fork();
+
+        // fork fails, send internal server error (maybe 503 makes more sense, not sure)
+        if (pid == -1) {
+            send_error(new_fd, 500);
+            close(new_fd);
+            continue;
+        } else if (pid == 0) { // pid == 0 identifies current process as a child
+            close(sock_fd);    // child process doesn't need listener
 
             // receive
-            char recv_buf[RECV_BUFFER_SIZE] = "";
             int total = 0;
             while (1) {
                 int bytes_received =
@@ -87,7 +122,7 @@ int run_server(void) {
                 } else if (bytes_received == 0) {
                     printf("Client Disconnected\n");
                     close(new_fd);
-                    exit(1);
+                    exit(0);
                 } else {
                     total += bytes_received;
                     recv_buf[total] = '\0';
@@ -100,42 +135,45 @@ int run_server(void) {
                     }
                 }
             }
-
-            http_request_t current_request;
-            int status_code = parse_request(recv_buf, &current_request);
-            if (status_code != 0) {
-                send_error(new_fd, status_code == -1 ? 400 : status_code);
-                fprintf(stderr, "Parser failed!\n");
-                close(new_fd);
-                exit(1);
-            }
-            fileinfo_t curr_file;
-            size_t filepath_size = sizeof(current_request.request_target) + 32;
-            char filepath[filepath_size];
-
-            // call helper to build filepath as per request
-            int filepath_status = build_filepath(&current_request, filepath, filepath_size);
-            if (filepath_status != 0) {
-                send_error(new_fd, filepath_status);
-                close(new_fd);
-                exit(1);
-            }
-
-            // send
-            int file_status = get_fileinfo(filepath, &curr_file);
-            if (file_status != 0) {
-                send_error(new_fd, file_status);
-                close(new_fd);
-                exit(1);
-            }
-            char extension[MAX_EXTENSION];
-            get_extension(filepath, extension);
-            send_valid_response(new_fd, &curr_file, extension);
-
+        } else if (pid > 0) { // pid > 0 is returned to parent for newly created child
+            // parent doesn't need child's socket descriptor
             close(new_fd);
-            exit(0);
+            continue;
         }
+
+        http_request_t current_request;
+        int status_code = parse_request(recv_buf, &current_request);
+        if (status_code != 0) {
+            send_error(new_fd, status_code == -1 ? 400 : status_code);
+            fprintf(stderr, "Parser failed!\n");
+            close(new_fd);
+            exit(1);
+        }
+        fileinfo_t curr_file;
+        size_t filepath_size = sizeof(current_request.request_target) + 32;
+        char filepath[filepath_size];
+
+        // call helper to build filepath as per request
+        int filepath_status = build_filepath(&current_request, filepath, filepath_size);
+        if (filepath_status != 0) {
+            send_error(new_fd, filepath_status);
+            close(new_fd);
+            exit(1);
+        }
+
+        // send
+        int file_status = get_fileinfo(filepath, &curr_file);
+        if (file_status != 0) {
+            send_error(new_fd, file_status);
+            close(new_fd);
+            exit(1);
+        }
+        char extension[MAX_EXTENSION];
+        get_extension(filepath, extension);
+        send_valid_response(new_fd, &curr_file, extension);
+
         close(new_fd);
+        exit(0);
     }
     close(sock_fd);
     freeaddrinfo(servinfo);
