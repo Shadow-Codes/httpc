@@ -102,9 +102,10 @@ int run_server(void) {
         char recv_buf[RECV_BUFFER_SIZE] = "";
         pid_t pid = fork();
 
-        // fork fails, send internal server error (maybe 503 makes more sense, not sure)
+        // fork fails, send 503 (Service Unavailable)
         if (pid == -1) {
-            send_error(new_fd, 500);
+            fprintf(stderr, "fork: %s\n", strerror(errno));
+            send_error(new_fd, 503);
             close(new_fd);
             continue;
         } else if (pid == 0) { // pid == 0 identifies current process as a child

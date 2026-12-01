@@ -9,6 +9,7 @@ const codemap_t code_registery[] = {
     {405, "Method Not Allowed"},
     {431, "Request Header Fields Too Large"},
     {500, "Internal Server Error"},
+    {503, "Service Unavailable"},
     {505, "HTTP Version Not Supported"},
 };
 
