@@ -2,6 +2,8 @@
 #include "http_error_codes.h"
 #include "mime.h"
 #include "parser.h"
+#include <asm-generic/errno-base.h>
+#include <asm-generic/errno.h>
 #include <asm-generic/socket.h>
 #include <errno.h>
 #include <netdb.h>
@@ -110,6 +112,15 @@ int run_server(void) {
             continue;
         } else if (pid == 0) { // pid == 0 identifies current process as a child
             close(sock_fd);    // child process doesn't need listener
+            struct timeval recv_timeout;
+            recv_timeout.tv_sec = 5;  // timeout should not be more than 5 secs
+            recv_timeout.tv_usec = 0; // tv_sec and tv_usec are not alternatives, they are added together
+
+            if (setsockopt(new_fd, SOL_SOCKET, SO_RCVTIMEO, &recv_timeout, sizeof(recv_timeout)) == -1) {
+                fprintf(stderr, "setsockopt failed to set receive timeout: %s\n", strerror(errno));
+                close(new_fd);
+                exit(1);
+            }
 
             // receive
             int total = 0;
@@ -117,9 +128,16 @@ int run_server(void) {
                 int bytes_received =
                     recv(new_fd, &recv_buf[total], RECV_BUFFER_SIZE - total - 1, 0);
                 if (bytes_received == -1) {
-                    fprintf(stderr, "receive: %s\n", strerror(errno));
-                    close(new_fd);
-                    exit(1);
+                    if (errno == EAGAIN || errno == EWOULDBLOCK) {
+                        send_error(new_fd, 408);
+                        fprintf(stderr, "Request timeout\n");
+                        close(new_fd);
+                        exit(0);
+                    } else {
+                        fprintf(stderr, "receive: %s\n", strerror(errno));
+                        close(new_fd);
+                        exit(1);
+                    }
                 } else if (bytes_received == 0) {
                     printf("Client Disconnected\n");
                     close(new_fd);
