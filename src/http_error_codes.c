@@ -1,7 +1,7 @@
 #include "http_error_codes.h"
 #include <stddef.h>
 
-const codemap_t code_registery[] = {
+const codemap_t code_registry[] = {
     {200, "OK"},
     {400, "Bad Request"},
     {403, "Forbidden"},
@@ -14,4 +14,4 @@ const codemap_t code_registery[] = {
     {505, "HTTP Version Not Supported"},
 };
 
-const size_t registery_len = sizeof(code_registery) / sizeof(code_registery[0]);
+const size_t registry_len = sizeof(code_registry) / sizeof(code_registry[0]);

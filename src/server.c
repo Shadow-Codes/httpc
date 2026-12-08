@@ -5,10 +5,12 @@
 #include <asm-generic/errno-base.h>
 #include <asm-generic/errno.h>
 #include <asm-generic/socket.h>
+#include <bits/time.h>
 #include <errno.h>
 #include <netdb.h>
 #include <signal.h>
 #include <stddef.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -16,6 +18,7 @@
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
 
 #define PORT "8080"
@@ -117,7 +120,18 @@ int run_server(void) {
             recv_timeout.tv_usec = 0; // tv_sec and tv_usec are not alternatives, they are added together
 
             if (setsockopt(new_fd, SOL_SOCKET, SO_RCVTIMEO, &recv_timeout, sizeof(recv_timeout)) == -1) {
+                send_error(new_fd, 500);
                 fprintf(stderr, "setsockopt failed to set receive timeout: %s\n", strerror(errno));
+                close(new_fd);
+                exit(1);
+            }
+
+            // save start time to keep track of time elapsed
+            // can't have 5 secs resetting indefinately after every small data received
+            struct timespec start_time;
+            if (clock_gettime(CLOCK_MONOTONIC, &start_time) == -1) {
+                send_error(new_fd, 500);
+                fprintf(stderr, "clock_gettime fail: %s\n", strerror(errno));
                 close(new_fd);
                 exit(1);
             }
@@ -151,6 +165,41 @@ int run_server(void) {
                         send_error(new_fd, 431);
                         close(new_fd);
                         exit(1);
+                    } else {
+                        struct timespec curr_time;
+                        if (clock_gettime(CLOCK_MONOTONIC, &curr_time) == -1) {
+                            send_error(new_fd, 500);
+                            fprintf(stderr, "clock_gettime fail: %s\n", strerror(errno));
+                            close(new_fd);
+                            exit(1);
+                        }
+
+                        /*
+                        convert both times to milliseconds and calculate time elapsed
+                        compare with 5 sec timeout
+                        */
+                        int64_t curr_ms = (int64_t)curr_time.tv_sec * 1000 + curr_time.tv_nsec / 1000000;
+                        int64_t start_ms = (int64_t)start_time.tv_sec * 1000 + start_time.tv_nsec / 1000000;
+                        int64_t elapsed_time_in_ms = curr_ms - start_ms;
+                        int64_t remaining_time_in_ms = 5000 - elapsed_time_in_ms;
+
+                        if (elapsed_time_in_ms >= 5000) {
+                            send_error(new_fd, 408);
+                            fprintf(stderr, "Request timeout\n");
+                            close(new_fd);
+                            exit(0);
+                        } else {
+                            // update timeval recv_timeout struct
+                            recv_timeout.tv_sec = (remaining_time_in_ms / 1000);
+                            recv_timeout.tv_usec = ((remaining_time_in_ms % 1000) * 1000);
+
+                            if (setsockopt(new_fd, SOL_SOCKET, SO_RCVTIMEO, &recv_timeout, sizeof(recv_timeout)) == -1) {
+                                send_error(new_fd, 500);
+                                fprintf(stderr, "setsockopt failed to set receive timeout: %s\n", strerror(errno));
+                                close(new_fd);
+                                exit(1);
+                            }
+                        }
                     }
                 }
             }
@@ -370,9 +419,9 @@ void send_error(int new_fd, int code) {
 }
 
 const char *get_reason_phrase(int code) {
-    for (size_t i = 0; i < registery_len; i++) {
-        if (code_registery[i].code == code) {
-            return code_registery[i].phrase;
+    for (size_t i = 0; i < registry_len; i++) {
+        if (code_registry[i].code == code) {
+            return code_registry[i].phrase;
         }
     }
     return "Error";
